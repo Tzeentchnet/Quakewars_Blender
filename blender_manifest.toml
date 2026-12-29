@@ -1,7 +1,7 @@
 schema_version = "1.0.0"
 
 id = "quakewars_blender"
-version = "1.0.0"
+version = "1.1.0"
 name = "Quake Wars Importer"
 tagline = "Import Enemy Territory QUAKE Wars maps, models and animations"
 maintainer = "Quakewars_Blender Contributors"

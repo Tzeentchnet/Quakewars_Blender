@@ -1,6 +1,6 @@
 [project]
 name = "quakewars-blender"
-version = "1.0.0"
+version = "1.1.0"
 description = "Blender 5.2 extension for importing Enemy Territory: QUAKE Wars assets (development tooling only)"
 requires-python = ">=3.12"
 dependencies = ["numpy"]
