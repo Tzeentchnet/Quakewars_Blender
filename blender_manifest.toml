@@ -1,0 +1,23 @@
+schema_version = "1.0.0"
+
+id = "quakewars_blender"
+version = "1.0.0"
+name = "Quake Wars Importer"
+tagline = "Import Enemy Territory QUAKE Wars maps, models and animations"
+maintainer = "Quakewars_Blender Contributors"
+type = "add-on"
+
+tags = ["Import-Export"]
+
+blender_version_min = "5.2.0"
+
+license = [
+  "SPDX:GPL-3.0-or-later",
+]
+
+copyright = [
+  "2026 Quakewars_Blender Contributors",
+]
+
+[permissions]
+files = "Read the installed game and write extracted textures"

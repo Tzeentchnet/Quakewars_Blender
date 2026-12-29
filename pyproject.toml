@@ -1,0 +1,21 @@
+[project]
+name = "quakewars-blender"
+version = "1.0.0"
+description = "Blender 5.2 extension for importing Enemy Territory: QUAKE Wars assets (development tooling only)"
+requires-python = ">=3.12"
+dependencies = ["numpy"]
+
+[project.optional-dependencies]
+dev = ["pytest>=8", "ruff>=0.6"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+pythonpath = [".", "tests"]
+
+[tool.ruff]
+target-version = "py312"
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F"]
