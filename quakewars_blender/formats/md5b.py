@@ -34,11 +34,24 @@ class SkinnedSurface:
 
 
 @dataclass
+class Screen:
+    """A rectangle on the model where the game draws an interactive display."""
+
+    number: int
+    joint: int
+    #: Top left corner, relative to the joint.
+    origin: np.ndarray
+    #: Rows: along the whole top edge, down the whole left edge, and out of the screen.
+    axes: np.ndarray
+
+
+@dataclass
 class SkinnedModel:
     name: str
     joints: list[Joint]
     lods: list[list[SkinnedSurface]] = field(default_factory=list)
     bounds: tuple[float, ...] = ()
+    screens: list[Screen] = field(default_factory=list)
 
 
 def md5b_path(name: str) -> str:
@@ -56,12 +69,24 @@ def parse_md5b(data: bytes, name: str = "", *, all_lods: bool = False) -> Skinne
     if not 1 <= num_lods <= 32:
         raise FormatError(f"{name}: invalid LOD count {num_lods}")
     model = SkinnedModel(name, _read_joints(reader, name))
-    for _ in range(num_lods):
-        model.lods.append(_read_lod(reader, len(model.joints), name))
-        if not all_lods:
-            return model
+    lods = [_read_lod(reader, len(model.joints), name) for _ in range(num_lods)]
+    model.lods = lods if all_lods else lods[:1]
     model.bounds = reader.floats(6)
+    for _ in range(reader.count(100, "GUI count")):
+        model.screens.append(_read_screen(reader, name, model))
     return model
+
+
+def _read_screen(reader: BinReader, name: str, model: SkinnedModel) -> Screen:
+    number = reader.i32()
+    reader.skip(24)
+    origin, axes = np.array(reader.floats(3)), np.array(reader.floats(9)).reshape(3, 3)
+    joint = reader.i32()
+    if not 0 <= joint < len(model.joints):
+        raise FormatError(f"{name}: screen {number} has invalid joint {joint}")
+    reader.skip(16)
+    reader.skip(32 * reader.count(32, "GUI triangle count"))
+    return Screen(number, joint, origin, axes)
 
 
 def _read_joints(reader: BinReader, name: str) -> list[Joint]:

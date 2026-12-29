@@ -6,9 +6,17 @@ import pytest
 
 from quakewars_blender.formats.animb import animb_path, parse_animb
 from quakewars_blender.formats.binreader import FormatError
+from quakewars_blender.formats.cmb import parse_cmb
+from quakewars_blender.formats.decl import DeclManager
 from quakewars_blender.formats.md5b import md5b_path, parse_md5b
 from quakewars_blender.formats.modelb import modelb_path, parse_modelb
-from quakewars_blender.formats.skeleton import animation_deltas, bind_transforms, pose_surfaces
+from quakewars_blender.formats.modeldecl import FrameEvent, load_model_decl
+from quakewars_blender.formats.skeleton import (
+    animation_deltas,
+    bind_transforms,
+    pose_surfaces,
+    socket_joints,
+)
 
 TRIANGLE = [(0, 0, 0), (1, 0, 0), (0, 1, 0)]
 SKELETON = [
@@ -75,6 +83,80 @@ def wheel_model():
     wheel = [(x + 10, y, z) for x, y, z in TRIANGLE]
     mesh = builders.md5_mesh("wheel", "car", [0, 1, 2], wheel, [0] * 3, [1], 3)
     return parse_md5b(builders.md5b(SKELETON, [mesh]))
+
+
+def test_sockets_are_joints_that_carry_no_vertices():
+    skeleton = [
+        *SKELETON,
+        builders.joint("muzzle", 1, (5, 0, 0), (-15, 0, 0)),
+        builders.joint("flash", 2, (1, 0, 0), (-16, 0, 0)),
+    ]
+    mesh = builders.md5_mesh("wheel", "car", [0, 1, 2], TRIANGLE, [0] * 3, [1], 3)
+    model = parse_md5b(builders.md5b(skeleton, [mesh]))
+    # "origin" moves nothing itself, but its child "wheel" does.
+    assert [model.joints[i].name for i in socket_joints(model)] == ["muzzle", "flash"]
+
+
+def test_screens():
+    mesh = builders.md5_mesh("wheel", "car", [0, 1, 2], TRIANGLE, [0] * 3, [1], 3)
+    display = builders.screen(1, 1, (1, 2, 3), (4, 0, 0, 0, 0, -2, 0, -1, 0))
+    (screen,) = parse_md5b(builders.md5b(SKELETON, [mesh], [display])).screens
+    assert (screen.number, screen.joint, screen.origin.tolist()) == (1, 1, [1, 2, 3])
+    assert screen.axes.tolist() == [[4, 0, 0], [0, 0, -2], [0, -1, 0]]
+    lost = builders.screen(0, 7, (0, 0, 0), [0] * 9)
+    with pytest.raises(FormatError, match="invalid joint"):
+        parse_md5b(builders.md5b(SKELETON, [mesh], [lost]))
+
+
+SOLDIER = """{
+    mesh soldier.md5mesh
+    anim idle idle.md5anim
+    animGroup "rifle" "shotgun" {
+        anim run run.md5anim {
+            ai_fixed_forward
+            frame begin sound_channel snd_move snd_run
+            frame end fade_channel snd_move "-60" 1
+            frame 7 footstep _right
+            frame 16 footstep
+        }
+        animGroup "crouch", "crouch_hold" {
+            anim fire a.md5anim, b.md5anim { }
+        }
+        anim walk run.md5anim { frame 3 footstep }
+    }
+    anim swim swim.md5anim { }
+}"""
+
+
+def test_animations_in_nested_groups_and_their_events(make_game):
+    decls = DeclManager(
+        make_game({"generated/declb/t.declb": builders.declb({("model", "gdf"): SOLDIER})})
+    )
+    model = load_model_decl(decls, "gdf")
+    assert list(model.anims) == ["idle", "rifle/run", "rifle/crouch/fire", "rifle/walk", "swim"]
+    assert model.anims["rifle/crouch/fire"].files == ["a.md5anim", "b.md5anim"]
+    events = model.anims["rifle/run"].events
+    assert events == [
+        FrameEvent("begin", "sound_channel snd_move snd_run"),
+        FrameEvent("end", "fade_channel snd_move -60 1"),
+        FrameEvent("7", "footstep _right"),
+        FrameEvent("16", "footstep"),
+    ]
+    assert [event.frame(20) for event in events] == [1, 20, 7, 16]
+    assert model.events_for(animb_path("run.md5anim")) == events
+    assert model.events_for(animb_path("idle.md5anim")) == []
+
+
+def test_collision_outlines():
+    square = [(0, 0, 0), (8, 0, 0), (8, 8, 0), (0, 8, 0)]
+    edges = [(0, 1, 0), (1, 2, 0), (2, 0, 1), (2, 3, 0), (3, 0, 0)]
+    data = builders.cmb([("worldMap0", square, []), ("Ladder_1", square, edges)])
+    ladder = parse_cmb(data)["ladder_1"]
+    assert ladder.vertices.tolist() == [list(map(float, p)) for p in square]
+    assert ladder.edges.tolist() == [[0, 1], [1, 2], [2, 3], [3, 0]]  # without the diagonal
+    for damaged in (data[:-1], b"x" + data[1:], data[:-4] + bytes(4)):
+        with pytest.raises(FormatError):
+            parse_cmb(damaged)
 
 
 def wheel_animation():

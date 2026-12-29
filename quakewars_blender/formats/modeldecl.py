@@ -3,9 +3,31 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from typing import NamedTuple
 
+from .animb import animb_path
 from .decl import DeclManager, TokenCursor, parse_key_values
 from .entities import entity_def
+
+
+class FrameEvent(NamedTuple):
+    """Something the game does while an animation plays, such as a footstep."""
+
+    #: A frame counted from 1, or ``begin``, ``start``, ``finish`` or ``end``.
+    when: str
+    command: str
+
+    def frame(self, num_frames: int) -> int:
+        if self.when.isdigit():
+            return int(self.when)
+        return num_frames if self.when in ("end", "finish") else 1
+
+
+@dataclass
+class ModelAnim:
+    #: ``.md5anim`` files; several files are random variants.
+    files: list[str]
+    events: list[FrameEvent] = field(default_factory=list)
 
 
 @dataclass
@@ -16,8 +38,15 @@ class ModelDecl:
     mesh: str = ""
     skin: str = ""
     offset: tuple[float, float, float] = (0.0, 0.0, 0.0)
-    #: Animation name -> ``.md5anim`` files; several files are random variants.
-    anims: dict[str, list[str]] = field(default_factory=dict)
+    #: Animations by name. Names inside groups start with the groups' names.
+    anims: dict[str, ModelAnim] = field(default_factory=dict)
+
+    def events_for(self, path: str) -> list[FrameEvent]:
+        """Events of the first animation that plays the file at ``path`` and has any."""
+        for anim in self.anims.values():
+            if anim.events and any(animb_path(file) == path for file in anim.files):
+                return anim.events
+        return []
 
 
 def _body(decls: DeclManager, kind: str, name: str) -> TokenCursor | None:
@@ -52,7 +81,7 @@ def load_model_decl(decls: DeclManager, name: str, _depth: int = 0) -> ModelDecl
         elif word == "anim":
             _read_anim(cursor, model, "")
         elif word == "animgroup":
-            _read_group(cursor, model)
+            _read_group(cursor, model, "")
         elif token.text == "{":
             cursor.pos -= 1
             cursor.block()
@@ -73,24 +102,32 @@ def _vector(cursor: TokenCursor) -> tuple[float, float, float]:
     return x, y, z
 
 
-def _read_anim(cursor: TokenCursor, model: ModelDecl, group: str) -> None:
+def _read_anim(cursor: TokenCursor, model: ModelDecl, prefix: str) -> None:
     name = cursor.next_text()
-    files = [cursor.next_text()]
+    anim = ModelAnim([cursor.next_text()])
     while cursor.accept(","):
-        files.append(cursor.next_text())
-    model.anims[f"{group}/{name}" if group else name] = files
+        anim.files.append(cursor.next_text())
+    model.anims[prefix + name] = anim
     token = cursor.peek()
     if token is not None and token.text == "{":
-        cursor.block()  # frame commands
+        body = TokenCursor(cursor.block())
+        while (token := body.next()) is not None:
+            if token.text.lower() == "frame":  # other words are hints for bots
+                when = body.next_text().lower()
+                command = " ".join(t.text for t in body.rest_of_line())
+                anim.events.append(FrameEvent(when, command))
 
 
-def _read_group(cursor: TokenCursor, model: ModelDecl) -> None:
-    group = cursor.next_text()
+def _read_group(cursor: TokenCursor, model: ModelDecl, prefix: str) -> None:
+    prefix += cursor.next_text() + "/"
     while (token := cursor.next()) is not None and token.text != "{":
         pass  # aliases of the same group
     while (token := cursor.next()) is not None and token.text != "}":
-        if token.text.lower() == "anim":
-            _read_anim(cursor, model, group)
+        word = token.text.lower()
+        if word == "anim":
+            _read_anim(cursor, model, prefix)
+        elif word == "animgroup":
+            _read_group(cursor, model, prefix)
 
 
 class Skin:

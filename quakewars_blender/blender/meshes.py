@@ -79,5 +79,12 @@ def build_mesh(
     return mesh
 
 
+def build_outline(name: str, points: np.ndarray, edges: np.ndarray, scale: float) -> bpy.types.Mesh:
+    """Lines without faces, which show in the viewport but never in renders."""
+    mesh = bpy.data.meshes.new(name)
+    mesh.from_pydata((np.asarray(points) * scale).tolist(), np.asarray(edges).tolist(), [])
+    return mesh
+
+
 def _first_spelling(surfaces: Sequence[Surface], lowered: str) -> str:
     return next(s.material for s in surfaces if s.material.lower() == lowered)

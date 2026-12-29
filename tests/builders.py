@@ -78,9 +78,33 @@ def md5_mesh(
     return data + bytes(5)
 
 
-def md5b(joints: list[bytes], meshes: list[bytes]) -> bytes:
+def md5b(joints: list[bytes], meshes: list[bytes], screens: list[bytes] = []) -> bytes:
     data = i32(1, 1, len(joints)) + b"".join(joints)
-    return data + i32(len(meshes)) + b"".join(meshes) + f32(*[0.0] * 6)
+    data += i32(len(meshes)) + b"".join(meshes) + f32(*[0.0] * 6)
+    return data + i32(len(screens)) + b"".join(screens)
+
+
+def screen(number: int, joint: int, origin, axes) -> bytes:
+    """A display made of two triangles."""
+    data = i32(number) + f32(*[0.0] * 6, *origin, *axes) + i32(joint)
+    return data + f32(*[0.0] * 4) + i32(2) + bytes(2 * 32)
+
+
+def cmb(models: list[tuple[str, list, list]]) -> bytes:
+    """``models`` holds (name, vertices, edges with their *internal* flag)."""
+    data = string("CM") + string("2.70") + i32(0)
+    for name, vertices, edges in models:
+        data += string(name) + i32(3)
+        data += i32(len(vertices)) + np.array(vertices, "<f4").tobytes()
+        rows = [(0, 0, 0, 0)] + [(a, b, internal, 2) for a, b, internal in edges]
+        data += i32(len(rows)) + np.array(rows, "<u2").tobytes()
+        data += i32(0) + f32(5) + 2 * (i32(-1) + f32(0))  # one split and two leaves
+        data += i32(1) + string("clip")
+        polygon = struct.pack("<H3h", 3, 1, 2, -3) + bytes(60)
+        data += i32(1, 3) + polygon + struct.pack("<h", -1)
+        brush = i32(4) + bytes(4 * 16 + 12) + string("solid")
+        data += i32(1, 4) + brush + i32(-1)
+    return data
 
 
 def animb(joints, base, frames, rate: int = 30) -> bytes:

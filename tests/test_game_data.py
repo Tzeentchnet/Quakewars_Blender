@@ -5,8 +5,9 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-from quakewars_blender.formats.animb import parse_animb
+from quakewars_blender.formats.animb import animb_path, parse_animb
 from quakewars_blender.formats.clustb import parse_clustb
+from quakewars_blender.formats.cmb import parse_cmb
 from quakewars_blender.formats.decl import DeclManager
 from quakewars_blender.formats.entities import parse_entities
 from quakewars_blender.formats.images import ImageResolver, builtin_color
@@ -14,6 +15,7 @@ from quakewars_blender.formats.material import parse_material
 from quakewars_blender.formats.md5b import parse_md5b
 from quakewars_blender.formats.mega import MegaTextureFile
 from quakewars_blender.formats.modelb import parse_modelb
+from quakewars_blender.formats.modeldecl import load_model_decl
 from quakewars_blender.formats.procb import parse_procb
 from quakewars_blender.formats.vfs import GameFS
 
@@ -61,6 +63,40 @@ def test_animations(fs):
         animation = parse_animb(fs.read(name), name)
         lengths = np.linalg.norm(animation.rotations, axis=2)
         assert lengths == pytest.approx(1.0, abs=1e-3), name
+
+
+def test_animation_events(fs, decls):
+    events = 0
+    for name in decls.names("model"):
+        for title, anim in load_model_decl(decls, name).anims.items():
+            for event in anim.events:
+                events += 1
+                assert len(event.command.encode()) < 64, title  # Blender cuts longer names
+                if event.when.isdigit():
+                    path = animb_path(anim.files[0])
+                    assert 1 <= int(event.when) <= frame_count(fs.read(path)), (name, title)
+                else:
+                    assert event.when in {"begin", "start", "finish", "end"}, (name, title)
+    assert events > 1700
+
+
+def frame_count(data: bytes) -> int:
+    return int.from_bytes(data[8:12], "little")
+
+
+def test_volumes(fs, decls):
+    for name in names(fs, ".cmb"):
+        if not name.startswith("maps/"):
+            continue
+        volumes = parse_cmb(fs.read(name), name)
+        entities = parse_entities(fs.read(name[:-4] + ".entities").decode("latin-1"), decls)
+        shapes = [
+            volumes[entity.args["cm_model"].lower()]
+            for entity in entities
+            if entity.classname.startswith(("trigger_", "func_ladder"))
+            and not entity.args["model"].endswith(".lwo")
+        ]
+        assert shapes and all(len(shape.edges) >= 4 for shape in shapes), name
 
 
 def test_maps(fs, decls):

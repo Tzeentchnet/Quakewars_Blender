@@ -11,12 +11,14 @@ from mathutils import Matrix, Vector
 
 from ..formats.atmosphere import load_atmosphere
 from ..formats.clustb import parse_clustb
+from ..formats.cmb import CollisionModel, parse_cmb
 from ..formats.entities import Entity, Matrix3, angles_to_axis, parse_entities, parse_floats
 from ..formats.geometry import StaticModel, Surface
 from ..formats.modeldecl import ClimateSkins, ModelDecl, Skin, load_model_decl, load_skin
 from ..formats.procb import ProcMap, parse_procb
 from ..formats.skeleton import pose_surfaces
 from .lights import build_light
+from .meshes import build_outline
 from .scatter import import_scatter
 from .scene import ImportContext, short_name
 from .sky import build_sun, build_world
@@ -67,6 +69,8 @@ class MapImporter:
         #: Terrain material -> center of the playable ground that uses it.
         self._grounds: dict[str, Vector] = {}
         self._meshes: dict[tuple[str, str, str, int], bpy.types.Mesh | None] = {}
+        #: Models from files of their own that turned out to show nothing.
+        self._invisible: set[str] = set()
         self._collections: dict[str, bpy.types.Collection] = {}
 
     def run(self, name: str) -> bpy.types.Collection:
@@ -79,6 +83,7 @@ class MapImporter:
             entities = parse_entities(fs.read(entity_file).decode("latin-1"), decls)
         else:
             self.ctx.warnings.append(f"{name} has no entity file")
+        self.submodels = {m.name.lower(): m for m in proc.models}
         self.root = bpy.data.collections.new(name)
         self.root["etqw_map"] = name
         self.context.scene.collection.children.link(self.root)
@@ -87,7 +92,7 @@ class MapImporter:
         self.world(proc)
         self.on_progress(0.4)
         if self.options.props:
-            self.props(name, proc, entities)
+            self.props(name, entities)
         self.on_progress(0.75)
         if self.options.scatter:
             self.scatter(name)
@@ -97,7 +102,7 @@ class MapImporter:
         if self.options.sky:
             self.sky(entities)
         if self.options.markers:
-            self.markers(entities)
+            self.markers(name, entities)
         self.hide_collections()
         return self.root
 
@@ -132,8 +137,7 @@ class MapImporter:
 
     # -------------------------------------------------------------- props
 
-    def props(self, name: str, proc: ProcMap, entities: list[Entity]) -> None:
-        self.submodels = {m.name.lower(): m for m in proc.models}
+    def props(self, name: str, entities: list[Entity]) -> None:
         self.climate = ClimateSkins(self.ctx.game.decls, name)
         for index, entity in enumerate(entities):
             if index % 64 == 0:
@@ -237,7 +241,10 @@ class MapImporter:
             self.report.missing_models.add(model)
             return None
         surfaces = self.ctx.visible(submodel.surfaces, skin)
-        return self.ctx.mesh(short_name(model), surfaces, skin) if surfaces else None
+        if not surfaces:
+            self._invisible.add(model.lower())
+            return None
+        return self.ctx.mesh(short_name(model), surfaces, skin)
 
     def _posed(self, name: str, anim: str, frame: int) -> StaticModel | None:
         """A skinned model frozen in the pose the map gives it."""
@@ -249,7 +256,8 @@ class MapImporter:
             decl = ModelDecl(name, mesh=name)
         model = game.read_skinned(decl.mesh)
         files = next(
-            (decl.anims[a] for a in (anim, "idle", "base", "initial") if a in decl.anims), None
+            (decl.anims[a].files for a in (anim, "idle", "base", "initial") if a in decl.anims),
+            None,
         )
         animation = game.read_animation(files[0]) if files else None
         surfaces = pose_surfaces(model, model.lods[0], animation, max(frame - 1, 0))
@@ -296,21 +304,46 @@ class MapImporter:
                 self.context.scene.world = world
                 shown = True
 
-    def markers(self, entities: list[Entity]) -> None:
-        """Empties for entities without a visible model: spawns, triggers, sounds."""
+    def markers(self, name: str, entities: list[Entity]) -> None:
+        """Entities without a visible model: spawns, objectives, sounds and triggers."""
+        volumes = self._volumes(name)
         for entity in entities:
             if entity.classname in ("worldspawn", _SPAWNER_CLASS) or "origin" not in entity.args:
                 continue
-            if entity.classname.startswith("light") or entity.args.get("model"):
+            model = entity.args.get("model", "").lower()
+            if entity.classname.startswith("light") or (model and self._is_drawn(model)):
                 continue
-            empty = bpy.data.objects.new(entity.name or entity.classname, None)
-            empty.empty_display_type = "ARROWS"
-            empty.empty_display_size = 16 * self.ctx.scale
-            empty.matrix_world = entity_matrix(
+            label = entity.name or entity.classname
+            shape = volumes.get(entity.args.get("cm_model", model).lower()) if model else None
+            if shape is not None:
+                mesh = build_outline(label, shape.vertices, shape.edges, self.ctx.scale)
+                marker = bpy.data.objects.new(label, mesh)
+            else:
+                marker = bpy.data.objects.new(label, None)
+                marker.empty_display_type = "ARROWS"
+                marker.empty_display_size = 16 * self.ctx.scale
+            marker.matrix_world = entity_matrix(
                 entity.vector("origin"), entity.axis(), self.ctx.scale
             )
-            _describe(empty, entity)
-            self.collection("Markers").objects.link(empty)
+            _describe(marker, entity)
+            self.collection("Markers").objects.link(marker)
+
+    def _is_drawn(self, model: str) -> bool:
+        """Whether a model shows anything. Triggers name one that has no surfaces."""
+        submodel = self.submodels.get(model)
+        if submodel is None:
+            return model not in self._invisible
+        return bool(self.ctx.visible(submodel.surfaces))
+
+    def _volumes(self, name: str) -> dict[str, CollisionModel]:
+        path = f"maps/{name}.cmb"
+        if path not in self.ctx.game.fs:
+            return {}
+        try:
+            return parse_cmb(self.ctx.game.fs.read(path), path)
+        except ValueError as exc:
+            self.ctx.warnings.append(str(exc))
+            return {}
 
     def hide_collections(self) -> None:
         layer = _find_layer(self.context.view_layer.layer_collection, self.root)

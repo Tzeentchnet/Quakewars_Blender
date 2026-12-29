@@ -140,6 +140,15 @@ A skinned model and its animations:
 model vehicle_badger {
     mesh models/vehicles/edf_badger/badger.md5mesh
     anim idle models/vehicles/edf_badger/badger.md5anim { }
+    animGroup "rifle" "shotgun" {
+        anim run models/example/run.md5anim {
+            frame begin sound_channel snd_player_move snd_movement_run
+            frame 7 footstep _right
+        }
+        animGroup "crouch" {
+            anim idle models/example/crouch.md5anim { }
+        }
+    }
 }
 ```
 
@@ -149,8 +158,37 @@ model vehicle_badger {
 | `mesh` | The [skinned model](models.md#skinned-models-md5b) |
 | `skin` | Default skin |
 | `offset` | Moves the model |
-| `anim` | A name and one or more [animations](models.md#animations-animb), separated by commas. The game picks one at random. A block with frame commands can follow |
-| `animGroup` | A named block of `anim` lines |
+| `anim` | A name and one or more [animations](models.md#animations-animb), separated by commas. The game picks one at random. A block with [frame commands](#frame-commands) can follow |
+| `animGroup` | A named block of `anim` lines and further groups. Several names give each animation several names |
+
+The game joins the names with underscores: the example defines `rifle_crouch_idle` and
+`shotgun_crouch_idle`. The add-on uses the first name of each group and slashes, as in
+`rifle/crouch/idle`. Most animations of soldiers are in nested groups.
+
+#### Frame commands
+
+`frame <when> <command>` runs a command while the animation plays. *When* is a frame number,
+counted from 1, or one of these words:
+
+| When | The command runs |
+| --- | --- |
+| `begin` | Once, when the animation is started |
+| `end` | Once, when the animation is stopped or replaced |
+| `start`, `finish` | When its first or last moment is played |
+
+The game has 1,738 of them:
+
+| Command | Purpose | Uses |
+| --- | --- | --- |
+| `sound_channel <channel> <key>` | Plays the sound that the entity has under that key | 770 |
+| `weaponState hide`, `weaponState show` | Hides or shows the weapon in the player's hands | 502 |
+| `footstep`, `footstep _right` | Footstep of the left or right foot, for the ground below it | 240 |
+| `fade_channel <channel> <volume> <seconds>` | Fades a sound, usually to -60 dB | 176 |
+| `effect <key> <joint>` | Plays an effect at a joint | 49 |
+| `object_call <function>` | Calls a function of the entity's script | 1 |
+
+The engine also knows `call`, `event`, `skin` and `demoScriptEvent`, which no animation uses. The
+block can contain hints for bots too, such as `ai_fixed_forward`. The add-on skips those.
 
 ### Skins and climates
 

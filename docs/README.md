@@ -5,7 +5,7 @@ anyone who works on the importer or writes another tool for the game.
 
 | Page | Formats |
 | --- | --- |
-| [Maps](maps.md) | `.procb` world geometry, `.entities`, `.clustb` scattered models |
+| [Maps](maps.md) | `.procb` world geometry, `.entities`, `.cmb` collision models, `.clustb` scattered models |
 | [Models and animations](models.md) | `.modelb` static models, `.md5b` skinned models, `.animb` animations |
 | [Textures](textures.md) | `.dds` images and their hashed names, cube maps, `.mega` megatextures |
 | [Decls](decls.md) | `.declb` compiled definitions, `globaltokens.cacheb`, and the decls the add-on uses |
@@ -28,7 +28,7 @@ names, so a reader has to translate them:
 | `models/foo.md5anim` | `generated/animb/models/foo.animb` | 1628 |
 | An image or image program | `generated/dds/<folders>/<hash>b<length>.dds` | 3352 |
 | A decl, by type and name | An entry in `generated/declb/**/*b` | 14,322 decls in 1092 files |
-| Map `valley` | `maps/valley.procb`, `maps/valley.entities` | 12 maps |
+| Map `valley` | `maps/valley.procb`, `maps/valley.entities`, `maps/valley.cmb` | 12 maps |
 | Scattered models of `valley` | `stuff/valley/stuff.clustb` | 12 |
 | `valley_lit.mega` | `megatextures/valley_lit.mega` (loose) | 13 |
 
@@ -40,10 +40,11 @@ names, so a reader has to translate them:
    values from an `entityDef` decl.
 3. Entity models are inline models from the `.procb`, static models, or `model` decls that
    name a skinned mesh and its animations.
-4. `stuff/<map>/stuff.clustb` adds grass and rocks. `stuffType` decls name their models.
-5. Every surface names a `material` decl. Its stages name images, which are DDS files, or a
+4. `maps/<map>.cmb` holds the shapes of triggers and other volumes that are never drawn.
+5. `stuff/<map>/stuff.clustb` adds grass and rocks. `stuffType` decls name their models.
+6. Every surface names a `material` decl. Its stages name images, which are DDS files, or a
    megatexture for the terrain.
-6. An `atmosphere` decl sets the sun, the fog color and the sky.
+7. An `atmosphere` decl sets the sun, the fog color and the sky.
 
 ## Conventions
 
@@ -59,7 +60,10 @@ These apply to every binary format unless its page says otherwise.
 | `bounds` | `f32[3]` minimum, then `f32[3]` maximum |
 
 **Axes.** Right-handed with Z up. An entity that is not rotated faces +X, and its left is
-+Y. A soldier is about 82 units tall.
++Y.
+
+**Units.** One unit is an inch. The game's scripts convert to metres with
+`InchesToMetres( value )`, which multiplies by 0.0254. A soldier is about 82 units tall.
 
 **Triangles** are lists of three indices, clockwise when seen from the front. Blender and
 OpenGL expect the opposite order.

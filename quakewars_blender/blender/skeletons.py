@@ -10,14 +10,18 @@ from mathutils import Matrix
 
 from ..formats.animb import Animation
 from ..formats.md5b import SkinnedModel, SkinnedSurface
-from ..formats.skeleton import animation_deltas, bind_transforms
+from ..formats.modeldecl import FrameEvent
+from ..formats.skeleton import animation_deltas, bind_transforms, socket_joints
+from .meshes import build_outline
 
 #: Joints mostly run along their own +X, Blender bones along +Y. This turns a
 #: vector in bone axes into joint axes, so bones point down the limbs.
 BONE_AXES = np.array([np.sqrt(0.5), 0.0, 0.0, -np.sqrt(0.5)])  # -90 degrees about Z
 _BONE_AXES_MATRIX = np.array([[0.0, 1.0, 0.0], [-1.0, 0.0, 0.0], [0.0, 0.0, 1.0]])
 _MODEL_KEY = "etqw_skeleton"
+_EVENTS_KEY = "etqw_events"
 _LINEAR = 1  # Keyframe.interpolation enum value
+_SOCKET_COLOR = "THEME09"
 
 
 def build_armature(
@@ -55,7 +59,65 @@ def build_armature(
         bpy.ops.object.mode_set(mode="OBJECT")
     data.display_type = "STICK"
     armature.show_in_front = True
+    _group_bones(data, model)
     return armature
+
+
+def _group_bones(data: bpy.types.Armature, model: SkinnedModel) -> None:
+    """Tell the attachment points apart from the bones that move the mesh."""
+    sockets = set(socket_joints(model))
+    skeleton = data.collections.new("Skeleton")
+    group = data.collections.new("Sockets") if sockets else None
+    for index, joint in enumerate(model.joints):
+        bone = data.bones[joint.name]
+        if group is not None and index in sockets:
+            group.assign(bone)
+            bone.use_deform = False
+            bone.color.palette = _SOCKET_COLOR
+        else:
+            skeleton.assign(bone)
+
+
+def scale_of(armature: bpy.types.Object, model: SkinnedModel, default: float) -> float:
+    """The scale an armature was imported with, measured on its bones."""
+    bones = armature.data.bones
+    _rotation, translation = bind_transforms(model)
+    found = [i for i, joint in enumerate(model.joints) if joint.name in bones]
+    stored = translation[found]
+    built = np.array([bones[model.joints[i].name].head_local for i in found]).reshape(-1, 3)
+    size = float((stored * stored).sum())
+    return float((stored * built).sum()) / size if size > 1e-6 else default
+
+
+def add_screens(
+    armature: bpy.types.Object,
+    model: SkinnedModel,
+    collection: bpy.types.Collection,
+    scale: float,
+) -> None:
+    """Outlines of the model's displays, attached to their bones and facing the viewer."""
+    for screen in model.screens:
+        bone = armature.data.bones[model.joints[screen.joint].name]
+        width, height = np.linalg.norm(screen.axes[:2], axis=1)
+        corners = np.array([(-1, 1, 0), (1, 1, 0), (1, -1, 0), (-1, -1, 0)]) * 0.5
+        mesh = build_outline(
+            f"{armature.name}_screen{screen.number + 1}",
+            corners * (width, height, 0),
+            np.array([(0, 1), (1, 2), (2, 3), (3, 0)]),
+            scale,
+        )
+        obj = bpy.data.objects.new(mesh.name, mesh)
+        collection.objects.link(obj)
+        obj.parent, obj.parent_type, obj.parent_bone = armature, "BONE", bone.name
+        center = screen.origin + (screen.axes[0] + screen.axes[1]) / 2
+        facing = np.stack(
+            [screen.axes[0] / width, -screen.axes[1] / height, screen.axes[2]], axis=1
+        )
+        matrix = Matrix((_BONE_AXES_MATRIX.T @ facing).tolist()).to_4x4()
+        matrix.translation = (_BONE_AXES_MATRIX.T @ center * scale).tolist()
+        matrix.translation.y -= bone.length  # children of a bone start at its tail
+        obj.rotation_mode = "QUATERNION"  # Euler angles are inexact for upright screens
+        obj.matrix_basis = matrix
 
 
 def _bone_lengths(
@@ -113,8 +175,12 @@ def build_action(
     animation: Animation,
     name: str,
     scale: float,
+    events: Sequence[FrameEvent] = (),
 ) -> bpy.types.Action:
-    """An action holding ``animation``, one key per game frame starting at frame 1."""
+    """An action holding ``animation``, one key per game frame starting at frame 1.
+
+    ``events`` become the action's pose markers.
+    """
     joints, quats, offsets = animation_deltas(model, animation, BONE_AXES)
     action = bpy.data.actions.new(name)
     action.use_fake_user = True
@@ -134,6 +200,11 @@ def build_action(
     action.use_frame_range = True
     action.frame_start, action.frame_end = 1, animation.num_frames
     action["etqw_frame_rate"] = animation.frame_rate
+    for event in events:
+        marker = action.pose_markers.new(event.command)
+        marker.frame = event.frame(animation.num_frames)
+    if events:
+        action[_EVENTS_KEY] = "\n".join(f"{event.when} {event.command}" for event in events)
     return action
 
 

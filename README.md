@@ -19,7 +19,10 @@ with this add-on._
 * **Static models**: any prop, building part or plant, with an optional skin.
 * **Animated models**: vehicles, soldiers, weapons and deployables with their
   skeletons, vertex weights, winter or temperate paint and lower detail levels.
-* **Animations**: as Blender actions, together with a model or added later.
+* **Animations**: as Blender actions, together with a model or added later. Footsteps,
+  sounds and effects that the game triggers are pose markers on the action.
+* **Attachment points**: where the game puts weapons, muzzle flashes, passengers and
+  cameras, as a separate group of bones.
 * **Materials**: diffuse, normal, specular, detail and glow textures as editable
   node setups for Eevee and Cycles.
 
@@ -69,8 +72,30 @@ else, or turn on **Pack Textures** to store them in the `.blend` file.
 **Terrain Texture** sets the resolution of the landscape: 4096 by default, up to
 16384. The original is 32768 on most maps.
 
-**Scale** is 1/32 by default, the same as QuakeBlend, so a soldier is about
-2.6 units tall.
+**Scale** is real-world size by default. One game unit is an inch, so a soldier is about
+2.1 m tall. In the preferences you can choose **QuakeBlend** (1/32, about 23% larger) or
+**Custom** instead, and each import dialog can use another value. An animation always
+takes the scale of the armature you add it to.
+
+### Animation events
+
+The game runs commands at certain frames of an animation, like notifies in other engines.
+Each one is a pose marker on the imported action, for example `footstep _right` or
+`effect fx_spark spark_2`, where `spark_2` is a bone. To see them, open the Action Editor
+and turn on **Marker > Show Pose Markers**.
+
+The action's custom property `etqw_events` lists the original commands with their frame.
+`begin` and `end` mean that the command runs when the animation starts or stops, not each
+time it loops. Their markers are on the first and the last frame.
+
+### Attachment points and screens
+
+Bones that move no part of the mesh are in the armature's **Sockets** bone collection, in
+their own color. Parent an object to such a bone to attach it, for example to `gun_muzzle`
+or `gunner_position` on a vehicle, or to `weapon_attach` on a soldier.
+
+First-person weapons and cockpits also get an outline for every screen that shows a game
+display.
 
 ### Collections in an imported map
 
@@ -83,7 +108,7 @@ else, or turn on **Pack Textures** to store them in the `.blend` file.
 | Buildable (hidden) | Objects that players construct during a match |
 | Scatter Sources (hidden) | The models that Scatter copies. Do not delete it |
 | Overlapping Vista (hidden) | Slipgate only, see below |
-| Markers | Optional empties for spawn points, objectives, sounds and triggers |
+| Markers | Optional empties for spawn points, objectives and sounds, and outlines of triggers, ladders and other invisible volumes |
 
 ## Differences from the game
 

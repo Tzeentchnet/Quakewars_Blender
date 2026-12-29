@@ -105,11 +105,13 @@ def import_skinned(
         obj.hide_render = level > 0
         obj.hide_set(level > 0)
 
-    chosen = [(anim, files) for anim, files in decl.anims.items() if animations(anim)]
+    skeletons.add_screens(armature, model, collection, ctx.scale)
+
+    chosen = [(name, anim) for name, anim in decl.anims.items() if animations(name)]
     actions = []
-    for index, (anim, files) in enumerate(chosen):
+    for index, (anim, source) in enumerate(chosen):
         on_progress(index / len(chosen))
-        for variant, path in enumerate(files):
+        for variant, path in enumerate(source.files):
             title = f"{label}|{anim}" + (f".{variant + 1}" if variant else "")
             try:
                 animation = ctx.game.read_animation(path)
@@ -117,7 +119,9 @@ def import_skinned(
                 ctx.warnings.append(f"Animation {anim}: {exc}")
                 continue
             actions.append(
-                skeletons.build_action(armature, model, animation, title, ctx.scale)
+                skeletons.build_action(
+                    armature, model, animation, title, ctx.scale, source.events
+                )
             )
     if actions:
         skeletons.assign_action(armature, actions[0])
@@ -131,7 +135,7 @@ def animations_for(game: Game, armature: bpy.types.Object | None) -> list[str]:
     if decl is None:
         return []
     stored = {animb_path(name): name for name in game.animations}
-    paths = (animb_path(file) for files in decl.anims.values() for file in files)
+    paths = (animb_path(file) for anim in decl.anims.values() for file in anim.files)
     return [stored[path] for path in dict.fromkeys(paths) if path in stored]
 
 
@@ -154,8 +158,14 @@ def import_animation(
             f"{len(animation.joint_names) - shared} joints of {short_name(name)} "
             f"do not exist in {armature.name}"
         )
+    decl = load_model_decl(ctx.game.decls, armature.get(_SOURCE_KEY, ""))
     action = skeletons.build_action(
-        armature, model, animation, f"{armature.name}|{short_name(name)}", ctx.scale
+        armature,
+        model,
+        animation,
+        f"{armature.name}|{short_name(name)}",
+        skeletons.scale_of(armature, model, ctx.scale),
+        decl.events_for(animb_path(name)) if decl else (),
     )
     skeletons.assign_action(armature, action)
     return action

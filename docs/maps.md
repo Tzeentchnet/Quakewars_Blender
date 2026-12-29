@@ -100,6 +100,41 @@ For other tools, these layouts account for every byte of the chunks:
   count. Each volume has a `counted f32[3]` minimum and maximum, `i32` plane count, and
   `counted f32[4]` planes.
 
+## Collision models: `.cmb`
+
+`maps/<map>.cmb` has the collision shape of the world and of every entity made from
+brushes. The add-on uses it to outline triggers, ladders and play zones, whose `.procb`
+models have no surfaces. Read by [`cmb.py`](../quakewars_blender/formats/cmb.py).
+
+| Type | Field | Notes |
+| --- | --- | --- |
+| `string` | id | `CM` |
+| `string` | version | `2.70` |
+| `u32` | checksum | |
+| model[] | models | Up to the end of the file |
+
+Each model:
+
+| Type | Field | Notes |
+| --- | --- | --- |
+| `string` | name | An entity names it in its `cm_model` key. Some are called `inline model`, which is not unique |
+| `i32` | unknown | |
+| `i32` | vertex count | |
+| `f32[3][]` | vertices | Relative to the entity's origin |
+| `i32` | edge count | |
+| `u16[4][]` | edges | Two vertices, *internal*, and the number of polygons that use the edge. Edge 0 is a placeholder. Internal edges lie inside a flat face |
+| node | tree | `i32` plane type and `f32` distance. If the type is not -1, the two child nodes follow, the first with all its children |
+| `i32` | material count | |
+| `string[]` | materials | |
+| `i32[2]` | polygon count, edge total | |
+| polygon[] | polygons | `u16` edge count, `i16` per edge (negative if reversed), `f32[4]` plane, `i16[6]` bounds, `i32` material, 28 bytes that the add-on skips |
+| `i16` | end mark | -1 |
+| `i32[2]` | brush count, plane total | |
+| brush[] | brushes | `i32` plane count, `f32[4]` per plane, `i16[6]` bounds, `string` contents |
+| `i32` | end mark | -1 |
+
+Models under `generated/cm` use the same format for the collision shapes of props.
+
 ## Entities: `.entities`
 
 `maps/<map>.entities` is plain text. After comments and a `Version 1` line, each entity is a
@@ -126,6 +161,7 @@ those of its `entityDef`. Keys ignore case.
 | `angles` | Pitch, yaw and roll in degrees. Used if there is no `rotation` |
 | `angle` | Yaw. Used if there is no `angles` |
 | `model` | An inline `.procb` model, a static model file, or a `model` decl |
+| `cm_model` | The [collision model](#collision-models-cmb) |
 | `skin`, `climate_skin_key` | [Material replacements](decls.md#skins-and-climates) |
 | `anim`, `frame` | The pose of a skinned model that does not move |
 | `hide` | Starts invisible |

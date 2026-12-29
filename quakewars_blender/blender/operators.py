@@ -11,7 +11,7 @@ from ..formats.modeldecl import ClimateSkins, Skin, load_model_decl, load_skin
 from .game import Game, GameDataError, names_for_search, open_game
 from .maps import MapImporter, MapOptions
 from .materials import MaterialLibrary
-from .preferences import DEFAULT_SCALE, cache_directory, preferences
+from .preferences import DEFAULT_SCALE, cache_directory, import_scale, preferences
 from .scene import (
     ImportContext,
     animations_for,
@@ -26,7 +26,7 @@ from .transaction import ImportTransaction
 
 _GAME_ERRORS = (GameDataError, OSError, ValueError, zipfile.BadZipFile)
 _SHOWN_WARNINGS = 3
-_VIEW_DISTANCE = 6000.0  # reaches past the farthest scenery at the default scale
+_VIEW_DISTANCE = 192000.0  # game units; reaches past the farthest scenery
 
 
 def _search(getter):
@@ -68,9 +68,7 @@ class _GameImport:
     )
 
     def invoke(self, context, _event):
-        prefs = preferences()
-        if prefs:
-            self.scale = prefs.scale
+        self.scale = import_scale()
         return context.window_manager.invoke_props_dialog(self, width=440)
 
     def draw(self, context) -> None:
@@ -96,6 +94,8 @@ class _GameImport:
         column.prop(self, "pack")
 
     def execute(self, context):
+        if not self.properties.is_property_set("scale"):  # called from a script
+            self.scale = import_scale()
         if not self.name.strip():
             self.report({"ERROR"}, f"Choose a {self.noun} to import")
             return {"CANCELLED"}
@@ -220,7 +220,10 @@ class IMPORT_SCENE_OT_etqw_map(_GameImport, bpy.types.Operator):
     )
     markers: BoolProperty(
         name="Gameplay Markers",
-        description="Add an empty for every spawn point, objective, sound and trigger",
+        description=(
+            "Add an empty for every spawn point, objective and sound, and an outline for every "
+            "trigger and other invisible volume"
+        ),
         default=False,
     )
     setup_scene: BoolProperty(
@@ -273,7 +276,7 @@ def _set_up_scene(context, scale: float) -> None:
     scene = context.scene
     scene.view_settings.view_transform = "Standard"
     scene.eevee.shadow_pool_size = "1024"
-    distance = _VIEW_DISTANCE * scale / DEFAULT_SCALE
+    distance = _VIEW_DISTANCE * scale
     for screen in bpy.data.screens:
         for area in screen.areas:
             if area.type == "VIEW_3D":
@@ -343,7 +346,7 @@ class IMPORT_SCENE_OT_etqw_skinned(_GameImport, bpy.types.Operator):
         items=[
             ("NONE", "None", "Import the model in its bind pose"),
             ("MATCHING", "Matching", "Import animations whose name contains the filter"),
-            ("ALL", "All", "Import every animation. Soldiers have several hundred"),
+            ("ALL", "All", "Import every animation. A soldier has up to 1,800, about 1 GB"),
         ],
     )
     animation_filter: StringProperty(
@@ -395,7 +398,10 @@ class IMPORT_SCENE_OT_etqw_skinned(_GameImport, bpy.types.Operator):
             ctx.warnings.append(f"No animation matches “{self.animation_filter}”")
         _select(context, [armature])
         bones = len(armature.data.bones)
-        return f"Imported {armature.name}: {bones} bones, {len(actions)} animations"
+        events = sum(len(action.pose_markers) for action in actions)
+        return (
+            f"Imported {armature.name}: {bones} bones, {len(actions)} animations, {events} events"
+        )
 
 
 class IMPORT_SCENE_OT_etqw_animation(_GameImport, bpy.types.Operator):
@@ -444,7 +450,10 @@ class IMPORT_SCENE_OT_etqw_animation(_GameImport, bpy.types.Operator):
         action = import_animation(ctx, self.name, context.object)
         if self.play:
             _play(context, action)
-        return f"Imported {action.name}: {round(action.frame_range[1])} frames"
+        return (
+            f"Imported {action.name}: {round(action.frame_range[1])} frames, "
+            f"{len(action.pose_markers)} events"
+        )
 
 
 class IMPORT_SCENE_OT_etqw_material(_GameImport, bpy.types.Operator):

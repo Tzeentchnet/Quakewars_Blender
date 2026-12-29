@@ -49,6 +49,22 @@ def bind_transforms(model: SkinnedModel) -> tuple[np.ndarray, np.ndarray]:
     return rotation, translation
 
 
+def socket_joints(model: SkinnedModel) -> list[int]:
+    """Joints that move no vertices, neither directly nor through their children.
+
+    The game attaches weapons, players, cameras and effects to them.
+    """
+    moves = np.zeros(len(model.joints), dtype=bool)
+    for surfaces in model.lods:
+        for item in surfaces:
+            moves[item.joints[item.weights > 0]] = True
+    for index in range(len(model.joints) - 1, -1, -1):  # children come after parents
+        parent = model.joints[index].parent
+        if moves[index] and parent >= 0:
+            moves[parent] = True
+    return np.flatnonzero(~moves).tolist()
+
+
 def animation_deltas(
     model: SkinnedModel, animation: Animation, axes: np.ndarray
 ) -> tuple[list[int], np.ndarray, np.ndarray]:

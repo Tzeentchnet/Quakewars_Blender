@@ -51,7 +51,7 @@ Baked from MD5Mesh version 11. Read by [`md5b.py`](../quakewars_blender/formats/
 | LOD[] | levels of detail | Level 0 is the most detailed. Each is an `i32` mesh count and that many meshes |
 | `bounds` | model bounds | Level 0 in the bind pose |
 | `i32` | GUI surface count | 0 in most files |
-| GUI surface[] | GUI surfaces | Screens on the model. Skipped by the add-on |
+| GUI surface[] | GUI surfaces | Screens on first-person models |
 
 ### Joint
 
@@ -120,9 +120,26 @@ A mesh usually uses only part of a shared buffer, so the add-on removes unused v
 
 ### GUI surface
 
-Skipped by the add-on. Per surface: `i32` GUI number, `bounds`, `f32[3]` origin, `f32[9]`
-axes, `i32` joint, `f32[4]` plane, `i32` triangle count, then two `f32[4]` edge planes per
-triangle.
+A rectangle on which the game draws a display. The add-on imports its outline.
+
+| Type | Field | Notes |
+| --- | --- | --- |
+| `i32` | GUI number | 0 for the entity's `gui` key, 1 for `gui2`, and so on |
+| `bounds` | bounds | |
+| `f32[3]` | origin | Top left corner, relative to the joint |
+| `f32[9]` | axes | The whole top edge, the whole left edge downward, and the normal |
+| `i32` | joint | |
+| `f32[4]` | plane | |
+| `i32` | triangle count | |
+| `f32[8][]` | edge planes | Two planes per triangle |
+
+### Attachment points
+
+The format has no separate sockets. The game attaches things to ordinary joints, which
+entities and vehicles name in keys such as `joint_attach`, `joint_muzzle` and `eyeJoint`.
+Most of these joints have no vertices on them or on their children, and that is how the
+add-on tells them apart. In the retail game this is true of 575 of the 4,834 joints that
+the `model` decls use.
 
 ## Animations: `.animb`
 
